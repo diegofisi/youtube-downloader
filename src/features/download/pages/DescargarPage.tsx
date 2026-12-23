@@ -135,6 +135,7 @@ export const DescargarPage = () => {
             customCount={derived.customCount}
             estMb={derived.estMb}
             opts={opts}
+            isAnalyzing={isAnalyzing}
             onDownload={startDownload}
           />
         </Stack>
