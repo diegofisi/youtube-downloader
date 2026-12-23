@@ -47,7 +47,7 @@ fail lint.
 | `@/features/session` | status/account/login/logout/reconnect hooks + `SessionAuthError`/`isSessionAuthError`, `runWithSessionRetry`, `useSilentReconnectOnExpiry` | session contract: adapters over `analyze_urls` throw `SessionAuthError` for `error:auth:` entries and wrap the fetch in `runWithSessionRetry` (one silent reconnect, cooldown after failure) |
 | `@/features/download` | `useDownloadPrefill` | prefill contract |
 
-## Command decision table (all 21 commands)
+## Command decision table (all 25 commands)
 
 Commands are registered in `src-tauri/src/main.rs` `generate_handler![]`.
 
@@ -73,6 +73,9 @@ Commands are registered in `src-tauri/src/main.rs` `generate_handler![]`.
 | `open_history_folder` | Mutation (OS side-effect, no cache) | `useOpenHistoryFolder` or plain invoke from store (queue "open folder" action) | — |
 | `open_downloads_folder` | Mutation (OS side-effect) | `useOpenDownloadsFolder` | — |
 | `download_dependencies` | Mutation + `setup-progress` events | `useDownloadDependencies` | inv. `['setup', 'dependencies']` on success |
+| `check_updates` | Mutation (manual) + one startup notice | `useCheckUpdates` / `notifyIfUpdateAvailable` | — |
+| `update_ytdlp` | Mutation + `setup-progress` events | `useUpdateYtdlp` | inv. `['settings', 'dependencies']` |
+| `install_app_update` | Mutation + `setup-progress` events (closes the app) | `useInstallAppUpdate` | — |
 | `start_download` | **Store-driven** — scheduler only | `useQueueStore` internals | NEVER a React Query hook |
 | `cancel_download` | **Store-driven** — pause/cancel actions | `useQueueStore` internals | NEVER a React Query hook |
 

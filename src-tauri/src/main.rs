@@ -6,7 +6,7 @@ mod features;
 use tauri::Manager;
 
 use crate::core::process::DownloadRegistry;
-use features::{download, library, preview, session, settings, setup};
+use features::{download, library, preview, session, settings, setup, update};
 
 fn main() {
     tauri::Builder::default()
@@ -39,6 +39,9 @@ fn main() {
             setup::commands::check_dependencies,
             setup::commands::download_dependencies,
             setup::commands::check_dependency_sources,
+            update::commands::check_updates,
+            update::commands::update_ytdlp,
+            update::commands::install_app_update,
         ])
         .setup(|app| {
             let app_dir = core::paths::app_dir(app.handle());

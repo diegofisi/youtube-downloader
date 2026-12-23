@@ -1,3 +1,3 @@
 pub mod commands;
 pub mod models;
-mod service;
+pub mod service;

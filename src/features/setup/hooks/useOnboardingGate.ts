@@ -5,6 +5,8 @@ import { useTauriEvent } from '@/shared/hooks/useTauriEvent';
 import { useCheckDependencies } from '../api/check-dependencies/useCheckDependencies';
 import { useDownloadDependencies } from '../api/download-dependencies/useDownloadDependencies';
 import { warnIfDependencySourcesDown } from '../api/check-dependency-sources/checkDependencySources';
+import { notifyIfUpdateAvailable } from '../api/check-updates/notifyIfUpdateAvailable';
+import { AppPath } from '@/shared/routes/app-path';
 import type { SetupProgress } from '../models/setup-progress.model';
 
 export const OnboardingPhase = {
@@ -86,6 +88,10 @@ export function useOnboardingGate() {
     if (phase !== OnboardingPhase.Done) return;
     gateDone = true;
     warnIfDependencySourcesDown();
+    // The gate lives outside the router: drive the hash router through the URL.
+    notifyIfUpdateAvailable(() => {
+      window.location.hash = `#${AppPath.AJUSTES}`;
+    });
   }, [phase]);
 
   useEffect(() => {

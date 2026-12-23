@@ -44,11 +44,13 @@ src-tauri/src/
     ├── preview/   commands · service · models          (private service)
     ├── session/   commands · service · models · webview (PUBLIC service: cookies for download/preview)
     ├── settings/  commands · service · models          (PUBLIC service: download folder for download/library)
-    └── setup/     commands · service · models          (private service)
+    ├── setup/     commands · service · models          (PUBLIC service: verified downloads for update)
+    └── update/    commands · service · models          (private service)
 ```
 
 Existing cross-slice Rust dependencies (the only ones): download/preview →
-`session::service` (cookies), download/library → `settings::service` (folder). Everything
+`session::service` (cookies), download/library → `settings::service` (folder), update →
+`setup::service` (installers). Everything
 else shares via `core::*`. `on_window_event`: when `main` is destroyed, `kill_all()` —
 never leave orphaned yt-dlp/ffmpeg processes.
 
@@ -80,6 +82,9 @@ Params = keys of the object the frontend passes to the invoke adapter (real JS c
 | `check_dependencies` | — | `DependencyStatus` |
 | `check_dependency_sources` | — | `SourceStatus[]` (camelCase; HEAD-probes every pinned URL, primary first; settings button + one startup warning) |
 | `download_dependencies` | — | void |
+| `check_updates` | — | `UpdateStatus {app, ytdlp}`, each `{current, latest, available}` (GitHub latest release) |
+| `update_ytdlp` | — | void (SHA-256 checked; rejects while downloads are active) |
+| `install_app_update` | — | void (Windows only; SHA-256 checked, launches the NSIS installer and exits the app) |
 
 ## Tauri events (backend → frontend)
 
@@ -150,7 +155,7 @@ vanilla-TS UI in the React cutover (the React ones live in the frontend skill's 
 | D2 | **DownloadRegistry as Tauri State (no statics)** | Replaces 3 statics with double bookkeeping. Closes the cancel/spawn race: `cancel()` marks+kills and `set_pid()` kills if already cancelled, all under THE SAME lock — "either cancel sees the PID, or spawn sees the cancel" (core/process.rs). Entries are keyed by the frontend's run id (`<item>:<runSeq>`, `start_download`/`cancel_download` param `runId`), registered in the command before `spawn_blocking`; a cancel for an unknown id leaves a tombstone that its own `begin()` consumes, so it can never hit another run. |
 | D3 | **`error_kind: Option<String>` ("auth"\|"cache"\|"other"\|"cancelled") instead of thiserror/enums** | The error travels to the frontend as a String anyway. Preview reuses the same classifier and reports the class through the `availability` prefix (see `error_kind` binding) so legacy `VideoMeta` stays untouched. |
 | D4 | **Avatar as a base64 data URL** | The webview cannot load `yt3.ggpht.com` on its own (origin/referer); the backend downloads the image and injects it as `data:` with fallback to the raw URL (session/service.rs). |
-| D5 | **PINNED dependency versions** | yt-dlp `2026.08.19` (a `yt-dlp.version` marker makes a bump re-download on existing installs), deno `v2.9.1`, ffmpeg 8.1 from a permanent BtbN autobuild tag with two `latest` fallbacks (rolling assets get renamed) — concrete tags, not `releases/latest`: "so the app doesn't break when a new version changes behavior we haven't tested. Update deliberately" (setup/service.rs). |
+| D5 | **PINNED dependency versions** | yt-dlp `2026.12.12` as a MINIMUM (a `yt-dlp.version` marker makes a bump re-download on existing installs; the user may install a newer release from Ajustes → Actualizaciones), deno `v2.9.1`, ffmpeg 8.1 from a month-end BtbN autobuild tag (daily ones are pruned) with two `latest` fallbacks (rolling assets get renamed) — concrete tags, not `releases/latest`: "so the app doesn't break when a new version changes behavior we haven't tested. Update deliberately" (setup/service.rs). |
 | D6 | **`--encoding utf-8` ALWAYS (in `YtdlpCmd::build()`)** | When writing to a pipe on Windows, the yt-dlp exe drops characters outside the codepage (Japanese titles): paths/JSON would arrive degraded and not match the real files (core/ytdlp.rs). |
 | D7 | **Cookies from `youtube.com` only in the account_menu header** | Mixing in google.com's makes YouTube degrade the response: sometimes no photo, sometimes no account — "verified empirically" (session/service.rs). Note: session VALIDATION also requires the auth cookie on `.youtube.com` (browser exports carry SAPISID only on `.google.com`). |
 | D8 | **History as JSON (cap 500) with `write_atomic`** | Household scale; tmp+rename guarantees a crash never leaves the JSON half-written. SQLite only if it grows. |

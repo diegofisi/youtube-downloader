@@ -152,11 +152,8 @@ impl YtdlpCmd {
     /// Deno JS runtime for the YouTube extractor (if the binary exists).
     pub fn deno_runtime(mut self) -> Self {
         if let Some(deno) = paths::find_executable(&self.app_dir, "deno") {
-            self.args.push("--extractor-args".into());
-            self.args.push(format!(
-                "youtube:js_runtimes=deno:{}",
-                deno.to_string_lossy()
-            ));
+            self.args.push("--js-runtimes".into());
+            self.args.push(format!("deno:{}", deno.to_string_lossy()));
         }
         self
     }

@@ -132,7 +132,7 @@ fn run_dump_json(
             .lines()
             .find(|l| l.trim_start().starts_with("ERROR:"))
             .map(|l| l.trim().trim_start_matches("ERROR:").trim().to_string())
-            .unwrap_or_else(|| "No se pudo analizar la URL".into());
+            .unwrap_or_else(|| no_error_line_message(&err));
         eprintln!("[preview] yt-dlp falló para {}: {}", url, msg);
         return Err(AnalyzeError {
             kind: classify_error(&msg),
@@ -144,6 +144,21 @@ fn run_dump_json(
         kind: None,
         message: format!("JSON inválido de yt-dlp: {}", e),
     })
+}
+
+/// yt-dlp died before printing its own ERROR (blocked, or a Windows too old for it):
+/// keep the last stderr line, the only clue about the cause.
+fn no_error_line_message(stderr: &str) -> String {
+    let detail = stderr
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("sin detalles");
+    format!(
+        "yt-dlp no pudo ejecutarse en este equipo (requiere Windows 10 o posterior): {}",
+        detail
+    )
 }
 
 fn map_entry(v: &Value, url: &str) -> AnalyzedEntry {
@@ -314,6 +329,12 @@ mod tests {
             AnalyzedEntry::Video(v) => v.availability.unwrap_or_default(),
             AnalyzedEntry::Playlist(_) => panic!("error_entry must be a Video"),
         }
+    }
+
+    #[test]
+    fn a_crash_without_error_line_keeps_the_last_stderr_line() {
+        let msg = no_error_line_message("boot\nFailed to load Python DLL\n\n");
+        assert!(msg.ends_with("Failed to load Python DLL"), "{}", msg);
     }
 
     #[test]

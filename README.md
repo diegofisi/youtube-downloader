@@ -34,6 +34,7 @@ Watch Later, liked videos and members-only content — with a live queue and a p
 | 📥 | **Live queue** | Concurrent downloads with pause / resume / retry, reordering and real-time progress |
 | 📚 | **Library** | Every download remembered — search it, reopen the file's folder, or send files to the Recycle Bin |
 | 🔄 | **Session self-healing** | Expired session mid-batch? Downloads pause, the session renews silently and the queue resumes itself |
+| ⬆️ | **One-click updates** | Settings → Updates brings the app and yt-dlp to their latest release |
 | 🌗 | **Polished UI** | Dark & light themes, Spanish & English, duplicate-safe file naming (`title (1).mp4`) |
 
 ## 📸 Screenshots

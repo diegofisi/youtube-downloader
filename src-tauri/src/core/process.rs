@@ -128,6 +128,11 @@ impl DownloadRegistry {
         }
     }
 
+    /// Is any run alive (simulation, download or retry)? Tombstones don't count.
+    pub fn has_active(&self) -> bool {
+        self.lock().values().any(|e| e.tombstoned_at.is_none())
+    }
+
     /// End of a run's lifecycle (success or failure): removes the entry.
     pub fn finish(&self, run_id: &str) {
         self.lock().remove(run_id);
@@ -203,6 +208,17 @@ mod tests {
         reg.begin("q2:1");
         assert!(reg.cancel(Some("q1:1")));
         assert!(!reg.is_cancelled("q2:1"));
+    }
+
+    #[test]
+    fn has_active_ignores_tombstones_and_finished_runs() {
+        let reg = DownloadRegistry::default();
+        reg.cancel(Some("ghost:1"));
+        assert!(!reg.has_active());
+        reg.begin("live:1");
+        assert!(reg.has_active());
+        reg.finish("live:1");
+        assert!(!reg.has_active());
     }
 
     #[test]

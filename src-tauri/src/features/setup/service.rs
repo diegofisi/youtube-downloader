@@ -18,34 +18,42 @@ fn extract_entry(entry: &mut impl Read, dest: &Path) -> Result<(), String> {
 use tauri::{AppHandle, Emitter};
 
 use super::models::{DependencyStatus, SetupProgress, SourceStatus};
-use crate::core::paths;
+use crate::core::{paths, version};
 
 // ── Pinned dependency versions ─────────────────────────────────────────────
 // Concrete tags are downloaded (not `releases/latest`) so an untested new
 // version can't silently break the app.
 
 // Tested version — update deliberately. YouTube breaks old releases within months
-// (HTTP 403 on media), so bumping this is the fix when downloads start failing everywhere.
-const YTDLP_VERSION: &str = "2026.08.19";
+// (HTTP 403 on media, no formats when signed in), so bumping this is the fix when downloads start failing everywhere.
+const YTDLP_VERSION: &str = "2026.12.12";
 
 /// Marker next to the binary recording which yt-dlp release was installed: lets a version
 /// bump re-download on existing installs without spawning `yt-dlp --version` at startup.
 const YTDLP_VERSION_FILE: &str = "yt-dlp.version";
 
-fn ytdlp_is_current(app_dir: &Path) -> bool {
+/// Installed yt-dlp release per the marker; empty when unknown.
+pub fn installed_ytdlp_version(app_dir: &Path) -> String {
     fs::read_to_string(app_dir.join(YTDLP_VERSION_FILE))
-        .map(|v| v.trim() == YTDLP_VERSION)
-        .unwrap_or(false)
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// The pin is a minimum: a newer release installed from Ajustes must not be downgraded.
+fn ytdlp_is_current(app_dir: &Path) -> bool {
+    let installed = installed_ytdlp_version(app_dir);
+    version::parse(&installed).is_some() && !version::is_newer(YTDLP_VERSION, &installed)
 }
 
 // Tested version — update deliberately.
 const DENO_VERSION: &str = "v2.9.1";
 
-// Tested build — update deliberately. The dated autobuild tag is permanent; assets under
+// Tested build — update deliberately. BtbN prunes daily autobuilds after
+// ~2 weeks and keeps only month-end tags: always pin one of those. Assets under
 // BtbN's rolling "latest" tag get renamed when a series is dropped (the 7.1 one 404'd on
 // fresh installs), so they are only fallbacks, tried in order.
 const FFMPEG_WINDOWS_URLS: [&str; 3] = [
-    "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-11-13-20/ffmpeg-n8.1.2-52-g5a03dfa0f6-win64-gpl-8.1.zip",
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip",
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip",
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
 ];
@@ -54,7 +62,7 @@ const FFMPEG_WINDOWS_URLS: [&str; 3] = [
 // evermeet.cx publishes versioned zips; pinned to 7.1 (same series as Windows).
 const FFMPEG_MACOS_URL: &str = "https://evermeet.cx/ffmpeg/ffmpeg-7.1.zip";
 
-/// Checks whether the dependencies exist in app_dir (yt-dlp must also be the pinned release).
+/// Checks whether the dependencies exist in app_dir (yt-dlp must also be at least the pinned release).
 pub fn check_dependencies(app_dir: &Path) -> DependencyStatus {
     let ytdlp = paths::has_binary(app_dir, "yt-dlp") && ytdlp_is_current(app_dir);
     let ffmpeg = paths::has_binary(app_dir, "ffmpeg");
@@ -84,12 +92,15 @@ impl Drop for InstallGuard {
     }
 }
 
-pub fn download_dependencies(app: &AppHandle, app_dir: &Path) -> Result<(), String> {
-    use std::sync::atomic::Ordering;
-    if INSTALL_IN_PROGRESS.swap(true, Ordering::SeqCst) {
+fn begin_install() -> Result<InstallGuard, String> {
+    if INSTALL_IN_PROGRESS.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return Err("Ya hay una instalación de componentes en curso.".into());
     }
-    let _guard = InstallGuard;
+    Ok(InstallGuard)
+}
+
+pub fn download_dependencies(app: &AppHandle, app_dir: &Path) -> Result<(), String> {
+    let _guard = begin_install()?;
     download_dependencies_inner(app, app_dir)
 }
 
@@ -131,15 +142,20 @@ fn emit_progress(app: &AppHandle, step: &str, percent: f64, message: &str) {
     );
 }
 
-/// (download URL, installed file name) of the pinned yt-dlp release for this platform.
-fn ytdlp_source() -> (String, &'static str) {
-    let (asset, filename) = if cfg!(target_os = "windows") {
+/// (release asset, installed file name) of yt-dlp for this platform.
+pub fn ytdlp_asset_names() -> (&'static str, &'static str) {
+    if cfg!(target_os = "windows") {
         ("yt-dlp.exe", "yt-dlp.exe")
     } else if cfg!(target_os = "macos") {
         ("yt-dlp_macos", "yt-dlp")
     } else {
         ("yt-dlp", "yt-dlp")
-    };
+    }
+}
+
+/// (download URL, installed file name) of the pinned yt-dlp release for this platform.
+fn ytdlp_source() -> (String, &'static str) {
+    let (asset, filename) = ytdlp_asset_names();
     let url = format!(
         "https://github.com/yt-dlp/yt-dlp/releases/download/{}/{}",
         YTDLP_VERSION, asset
@@ -218,13 +234,67 @@ fn download_ytdlp(app: &AppHandle, app_dir: &Path) -> Result<(), String> {
     let (url, filename) = ytdlp_source();
     let dest = app_dir.join(filename);
     download_file(app, &url, &dest, "yt-dlp")?;
-    fs::write(app_dir.join(YTDLP_VERSION_FILE), YTDLP_VERSION)
+    finish_ytdlp_install(app_dir, &dest, YTDLP_VERSION)
+}
+
+/// Replaces yt-dlp with a published release, once its checksum matches.
+pub fn install_ytdlp_release(
+    app: &AppHandle,
+    app_dir: &Path,
+    url: &str,
+    release: &str,
+    sha256: &str,
+) -> Result<(), String> {
+    let _guard = begin_install()?;
+    let dest = app_dir.join(ytdlp_asset_names().1);
+    download_verified(app, url, &dest, "yt-dlp", sha256)?;
+    finish_ytdlp_install(app_dir, &dest, release)
+}
+
+/// Downloads next to `dest` and only replaces it when the SHA-256 matches.
+pub fn download_verified(
+    app: &AppHandle,
+    url: &str,
+    dest: &Path,
+    step: &str,
+    sha256: &str,
+) -> Result<(), String> {
+    let candidate = dest.with_extension("download");
+    download_file(app, url, &candidate, step)?;
+    let result = verify_sha256(&candidate, sha256).and_then(|()| {
+        fs::rename(&candidate, dest)
+            .map_err(|e| format!("No se pudo reemplazar {}: {}", dest.display(), e))
+    });
+    if result.is_err() {
+        fs::remove_file(&candidate).ok();
+    }
+    result
+}
+
+fn verify_sha256(path: &Path, expected: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    fs::File::open(path)
+        .and_then(|mut f| io::copy(&mut f, &mut hasher))
+        .map_err(|e| format!("No se pudo verificar la descarga: {}", e))?;
+    if format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(expected) {
+        Ok(())
+    } else {
+        Err("La descarga no coincide con su suma de verificación.".into())
+    }
+}
+
+/// Records the installed release and, on Unix, makes the binary executable.
+fn finish_ytdlp_install(app_dir: &Path, dest: &Path, release: &str) -> Result<(), String> {
+    fs::write(app_dir.join(YTDLP_VERSION_FILE), release)
         .map_err(|e| format!("No se pudo registrar la versión de yt-dlp: {}", e))?;
 
+    #[cfg(not(unix))]
+    let _ = dest;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dest, fs::Permissions::from_mode(0o755))
+        fs::set_permissions(dest, fs::Permissions::from_mode(0o755))
             .map_err(|e| format!("No se pudo hacer ejecutable: {}", e))?;
     }
 
@@ -537,6 +607,24 @@ mod tests {
         )
         .unwrap();
         assert!(!ytdlp_is_current(&dir.0));
+    }
+
+    #[test]
+    fn a_newer_ytdlp_than_the_pin_is_kept() {
+        let dir = TempDir::new("newer");
+        fs::write(dir.0.join(YTDLP_VERSION_FILE), "2099.01.01").unwrap();
+        assert!(ytdlp_is_current(&dir.0));
+    }
+
+    #[test]
+    fn verify_sha256_accepts_only_the_matching_file() {
+        let dir = TempDir::new("sha");
+        let file = dir.0.join("f");
+        fs::write(&file, "abc").unwrap();
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(verify_sha256(&file, abc).is_ok());
+        fs::write(&file, "abd").unwrap();
+        assert!(verify_sha256(&file, abc).is_err());
     }
 
     #[test]

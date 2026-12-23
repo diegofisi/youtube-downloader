@@ -10,10 +10,12 @@ import { useGetDownloadFolder } from '../api/get-download-folder/useGetDownloadF
 import { useSetDownloadFolder } from '../api/set-download-folder/useSetDownloadFolder';
 import { useSettingsAutosave } from '../hooks/useSettingsAutosave';
 import { useTroubleshooting } from '../hooks/useTroubleshooting';
+import { useUpdates } from '../hooks/useUpdates';
 import { AppearanceSection } from '../components/AppearanceSection';
 import { BehaviorSection } from '../components/BehaviorSection';
 import { DefaultsSection } from '../components/DefaultsSection';
 import { TroubleshootingSection } from '../components/TroubleshootingSection';
+import { UpdatesSection } from '../components/UpdatesSection';
 
 export const AjustesPage = () => {
   const lang = useUiStore((s) => s.lang);
@@ -23,6 +25,7 @@ export const AjustesPage = () => {
 
   const settings = useSettingsAutosave();
   const troubleshooting = useTroubleshooting();
+  const updates = useUpdates();
   const { data: folder } = useGetDownloadFolder();
   const { mutate: changeFolder, isPending: isChangingFolder } = useSetDownloadFolder();
 
@@ -71,6 +74,7 @@ export const AjustesPage = () => {
             clearLinksAfterPreview={settings.values.clearLinksAfterPreview}
             onChange={(v) => settings.setField('clearLinksAfterPreview', v)}
           />
+          <UpdatesSection {...updates} />
           <TroubleshootingSection
             status={troubleshooting.status}
             repairing={troubleshooting.repairing}
